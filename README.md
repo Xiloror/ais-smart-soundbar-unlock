@@ -185,6 +185,7 @@ Phase C so we can map AIS's exact check endpoint.
 | `tools/atv_control.py` | Interactive key/text/app remote control |
 | `tools/net_intercept.py` | Fake DNS (selective hijack) + HTTP `204` responder |
 | `docs/METHODOLOGY.md` | Full investigation log and variants |
+| `docs/FINDINGS.md` | Field results from a real unit: confirmed gate mechanism, the AIS activation host, and the gotchas (incl. VPN Threat Protection breaking NAT) |
 
 ## License
 
