@@ -1,0 +1,17 @@
+# Pairing credentials — NEVER commit (unique to each device/pairing)
+atv_cert.pem
+atv_key.pem
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+atvenv/
+
+# Runtime / logs
+*.log
+*.output
+code.txt
+cmd.txt
