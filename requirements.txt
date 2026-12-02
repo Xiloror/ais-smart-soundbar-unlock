@@ -1,0 +1,4 @@
+# Android TV Remote v2 protocol (pairing + control)
+androidtvremote2>=0.2.0
+# DNS server/parser for the connectivity-check interceptor
+dnslib>=0.9.24
