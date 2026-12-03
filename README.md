@@ -28,14 +28,18 @@ succeeds, so the device can never finish onboarding and is effectively bricked f
 | Changing DNS (public **or** AIS) changes nothing | Not a DNS‑resolution problem |
 | Foreground app is `com.google.android.tungsten.setupwraith` | Stuck in the **stock Google** setup wizard, network step |
 
-Conclusion: the firmware's **captive‑portal / activation probe** (`captive_portal_http_url`)
-is pointed at a server that only returns success for a **provisioned** (subscribed) unit.
-No real network fault — an **operator activation lock**.
+Conclusion: the firmware's **captive‑portal / activation probe** is pointed at a server that
+only returns success for a **provisioned** (subscribed) unit. No real network fault — an
+**operator activation lock**.
 
-**The bypass:** Android marks a network "validated" when its captive‑portal probe gets an
-**HTTP `204`**. We make the PC answer that probe ourselves (become the device's DNS + a
-`204` endpoint). The wizard then believes it has internet and moves on, after which ADB can
-be enabled and the operator dependency removed.
+> ⚠️ **Proven: no network trick passes this gate.** We tested the soundbar on an **iPhone
+> Personal Hotspot** (real 4G, working NAT, honest DNS) and it *still* reported "cannot reach
+> internet". The check is an **activation check** hardwired to a public AIS endpoint
+> (`stbatv1.myaisfibre.com`) that rejects the device by identity, on **any** network. Serving a
+> local HTTP `204` is **not** enough (the HTTPS probe also runs and validates a real cert), and
+> changing DNS or routing through a PC NAT changes nothing. See
+> [`docs/FINDINGS.md`](docs/FINDINGS.md) for the full evidence and the remaining
+> **hardware/UART route** (Amlogic S905X4) that actually removes the lock.
 
 ---
 
@@ -106,7 +110,14 @@ python tools/atv_control.py --host 192.168.1.108
 `INFO` prints `device_info` (manufacturer/model/sw_version), power state, foreground app and
 volume — useful live feedback while navigating.
 
-### Phase C — Defeat the connectivity/activation gate
+### Phase C — Connectivity/activation gate (historical attempt — does NOT work on S300A)
+
+> ⚠️ **This phase is kept for the record; on the AIS S300A it does not get you through.** The
+> local `204` responder works but the device also runs an **HTTPS** probe (rejects a self‑signed
+> MITM: `SSLV3_ALERT_CERTIFICATE_UNKNOWN`) and ultimately an **activation check** that fails on
+> any network (proven with an iPhone 4G hotspot). Skip to the hardware route in
+> [`docs/FINDINGS.md`](docs/FINDINGS.md). The steps below remain useful only to *log* the probe
+> host and confirm the gate.
 
 1. Start the interceptor on the PC (becomes a fake DNS + `204` responder):
 
@@ -133,8 +144,9 @@ volume — useful live feedback while navigating.
 4. Reconnect to re‑trigger the check. The interceptor logs the exact probe host (confirming
    the gate) and returns `204`. The wizard should accept the network and continue.
 
-> If the device probes over **IPv6** or **HTTPS** and still fails, use the **PC Wi‑Fi
-> hotspot** variant (PC becomes the sole gateway) — see `docs/METHODOLOGY.md`.
+> The device probes over **HTTPS** with real cert validation and runs an **activation** check,
+> so this does not pass. The PC Wi‑Fi hotspot variant (PC as sole gateway via NAT) was also
+> tried and fails for the same reason — see [`docs/FINDINGS.md`](docs/FINDINGS.md).
 
 ### Phase D — Enable ADB and remove the AIS dependency
 
@@ -165,14 +177,15 @@ This leaves you with a generic Android TV box, free of the operator gate.
 
 | Step | State |
 |---|---|
-| Recon / attack‑surface mapping | ✅ verified |
+| Recon / attack‑surface mapping | ✅ verified (only 6466/6467 open) |
 | ATV Remote pairing + full key/text control | ✅ verified |
-| Local DNS hijack + `204` responder | ✅ verified (PC side) |
-| OOBE connectivity gate bypass on device | 🔄 applying / collecting confirmations |
-| ADB enable + AIS removal | 🔄 downstream of Phase C |
+| Local DNS hijack + `204` responder | ✅ works, but ❌ insufficient (HTTPS probe + activation check) |
+| Network‑level gate bypass (DNS / PC NAT / iPhone 4G) | ❌ **proven impossible** — device‑identity activation lock |
+| OOBE foothold via ATV Remote (`market://` → Play Store) | ✅ cracks OOBE, ❌ sign‑in‑gated, can't reach Settings |
+| ADB enable + AIS removal | ⛔ requires hardware route (UART / USB Burning) |
 
-Reports from other S300A owners welcome — open an issue with your probe‑host log from
-Phase C so we can map AIS's exact check endpoint.
+Reports from other S300A owners welcome — especially anyone who reaches a **UART / u‑boot**
+console: open an issue with the pad locations and boot log so we can map a repeatable unlock.
 
 ---
 

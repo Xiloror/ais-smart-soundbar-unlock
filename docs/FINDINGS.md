@@ -79,10 +79,70 @@ pktmon format cap.etl -o cap.txt
 Then check **inbound** lines (`<internet-ip> > <device-ip>`): if you only ever see outbound to
 the internet and **no replies**, the NAT/forwarding is being blocked (see gotcha #6).
 
-## Status of the goal
+## DEFINITIVE: no network trick can pass this gate
 
-Getting the device past the Google connectivity gate is a prerequisite to enabling ADB and then
-removing the operator dependency (`settings put global captive_portal_mode 0`, disabling the
-provisioning package, and — if desired — neutralising calls to `stbatv1.myaisfibre.com`). The
-blocker encountered in the field was environmental (VPN Threat Protection breaking the NAT), not
-a limitation of the method.
+The decisive test. We put the soundbar on an **iPhone Personal Hotspot** — genuine 4G internet,
+working carrier-grade NAT, honest (non-AIS) DNS: *exactly* what a correctly-NAT'd PC hotspot
+would provide. **The soundbar still showed "cannot reach internet".**
+
+That rules out every network-level cause at once:
+- Not DNS poisoning — the iPhone used honest DNS, not AIS's.
+- Not a per-device block on the AIS fixed line — the iPhone is a different network (cellular).
+- Not a NAT/connectivity problem — the iPhone's NAT works perfectly.
+
+Conclusion: the "connectivity check" is really an **activation check**, hardwired in the firmware
+to an AIS endpoint (`stbatv1.myaisfibre.com`) that is a **public domain reachable from any
+network**. The device identifies itself (serial / MAC / client cert) and the server answers
+"not provisioned", so the OOBE blocks **regardless of the network**. It is a device-identity
+lock, not a reachability problem.
+
+### Why the PC Wi-Fi hotspot ("UNLOCK") was dropped
+
+On the test machine ICS **forwarded** the soundbar's packets but never **translated** the source
+address (no NAT masquerade), so replies from the internet had nowhere to return and the device
+saw no internet. Causes stacked up: NordVPN's kernel **Divert Driver** (survives stopping the
+service; needs uninstall + reboot), then **HNS/WSL2** also contends for the NAT role; `New-NetNat`
+(WinNAT) refuses to run alongside ICS, and the Realtek adapter reports *Hosted network: No*, so
+there is no AP without ICS. All of that is now **moot**: even a *perfect* NAT (the iPhone) does
+not pass the gate, so repairing ICS would only reproduce the iPhone's failure.
+
+## OOBE foothold via the Android TV Remote — and its ceiling
+
+A genuinely useful crack, though it does not reach far enough on its own:
+
+- `send_launch_app_command("market://details?id=…")` **launches the Play Store on top of the
+  locked setup wizard** — the OOBE does resolve `VIEW`/app-link intents. `current_app` flips from
+  `com.google.android.tungsten.setupwraith` to `com.android.vending`, confirmed over the wire.
+- But it dead-ends: the Play Store is **gated behind sign-in** (the "Sign in" button is inert in
+  OOBE, so no app pages, no "Open" buttons, no installs), `intent:#Intent;…;end` URIs are
+  **rejected** by the device, and `HOME` / `MENU` / `APP_SWITCH` / `ASSIST` / `BACK` do **not**
+  escape to the launcher (`BACK` returns into the wizard). `https://` opens nothing (no browser).
+
+So the remote can put an app in front of the wizard, but cannot reach **Settings** (needed for
+Developer options → ADB), because Settings has no store listing and the only launch path that
+works is app-links to published, installed apps behind a dead sign-in. Dead end for enabling ADB.
+
+Physical audio inputs (AUX/optical) produce **no sound** while the OOBE is unfinished — the unit
+is unusable even as a dumb speaker until setup completes.
+
+## What is left: the hardware / firmware route (Amlogic S905X4)
+
+The lock lives in the firmware, so it must be removed from below the OS:
+
+- **UART serial console** (gentlest first step): a 3.3 V USB–TTL adapter (CP2102/CH340) on the
+  board's TX/RX/GND pads. Many Amlogic boxes drop to a **password-less u-boot (or root) console**;
+  from there enable `adbd` / adjust bootargs, then run
+  `settings put global device_provisioned 1`, `settings put secure user_setup_complete 1`, and
+  `pm disable-user --user 0 <ais.activation.package>` to skip the OOBE and neutralise AIS.
+- **USB Burning Mode** (heavier): the Amlogic USB Burning Tool over a USB-A↔A cable (device in
+  burn mode) to dump and reflash a patched image. The external USB-A port is host-only, so this
+  likely needs the internal OTG test points.
+- Always **dump before writing** (anti-brick).
+
+### Goal once a shell exists
+```
+settings put global device_provisioned 1
+settings put secure user_setup_complete 1
+pm list packages | grep -iE "ais|provision|activat"
+pm disable-user --user 0 <ais.activation.package>
+```
